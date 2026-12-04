@@ -1,0 +1,210 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@using AlgoWeave.DsaSimulator.Services
+@inject AlgoWeaveMiniGpt Model
+
+<PageTitle>AlgoWeave DSA Simulator</PageTitle>
+
+<section class="hero">
+    <div class="hero-copy">
+        <p class="eyebrow">ALGORITHMS, MADE VISIBLE</p>
+        <h1>Think through it.<br /><span>Then run it.</span></h1>
+        <p class="hero-description">
+            Explore deterministic data-structure and algorithm examples, then ask
+            AlgoWeave-DSA Mini for an experimental learning hint.
+        </p>
+    </div>
+    <div class="hero-badge" aria-label="11 runnable algorithms">
+        <span class="badge-number">11</span>
+        <span>runnable<br />algorithms</span>
+    </div>
+</section>
+
+<div class="workspace-grid">
+    <section class="panel algorithm-panel" aria-labelledby="algorithm-title">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">DETERMINISTIC WORKBENCH</p>
+                <h2 id="algorithm-title">Algorithm explorer</h2>
+            </div>
+            <span class="panel-index">01 / RUN</span>
+        </div>
+
+        <label for="algorithm-select">Choose an example</label>
+        <select id="algorithm-select" class="form-select" value="@selectedAlgorithmId" @onchange="OnAlgorithmChanged">
+            @foreach (var category in DsaAlgorithms.Catalog.GroupBy(card => card.Category))
+            {
+                <optgroup label="@category.Key">
+                    @foreach (var card in category)
+                    {
+                        <option value="@card.Id">@card.Name</option>
+                    }
+                </optgroup>
+            }
+        </select>
+
+        <div class="algorithm-summary">
+            <div>
+                <h3>@SelectedAlgorithm.Name</h3>
+                <p>@SelectedAlgorithm.Summary</p>
+            </div>
+            <span class="complexity">@SelectedAlgorithm.Complexity</span>
+        </div>
+
+        <label for="algorithm-input">Input</label>
+        <textarea id="algorithm-input" class="form-control code-input" rows="3" @bind="algorithmInput"></textarea>
+        <p class="input-hint">Format: @SelectedAlgorithm.InputHint</p>
+        <button class="button button-primary" @onclick="RunAlgorithm">Run example <span aria-hidden="true">↗</span></button>
+
+        @if (algorithmResult is not null)
+        {
+            <div class="result-box @(algorithmResult.Succeeded ? "result-success" : "result-error")" role="status">
+                <p class="result-label">@(algorithmResult.Succeeded ? "RESULT" : "CHECK INPUT")</p>
+                <p class="result-output">@algorithmResult.Output</p>
+                @if (!string.IsNullOrWhiteSpace(algorithmResult.Trace))
+                {
+                    <p class="result-trace">@algorithmResult.Trace</p>
+                }
+            </div>
+        }
+
+        <details class="code-details">
+            <summary>View the core idea</summary>
+            <pre><code>@SelectedAlgorithm.Code.Trim()</code></pre>
+        </details>
+    </section>
+
+    <section class="panel model-panel" aria-labelledby="model-title">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">EXPERIMENTAL LANGUAGE MODEL</p>
+                <h2 id="model-title">AlgoWeave <span class="model-version">Mini</span></h2>
+            </div>
+            <span class="panel-index">02 / LEARN</span>
+        </div>
+        <p class="model-intro">
+            A compact, character-level causal transformer trained on a small,
+            built-in collection of DSA explanations.
+        </p>
+
+        <div class="model-specs">
+            <div><span>Architecture</span><strong>1-layer Transformer</strong></div>
+            <div><span>Training examples</span><strong>@DsaCorpus.Examples.Count curated</strong></div>
+            <div><span>Parameters</span><strong>@(Model.Metrics is { } currentMetrics ? currentMetrics.ParameterCount.ToString("N0") : "Train to measure")</strong></div>
+        </div>
+
+        @if (!Model.IsTrained)
+        {
+            <button class="button button-secondary" @onclick="TrainModelAsync" disabled="@isTraining">
+                @(isTraining ? "Training model..." : "Train the mini model")
+            </button>
+            <p class="small-note">Training runs locally in this app process and is not saved between restarts.</p>
+        }
+        else if (Model.Metrics is { } metrics)
+        {
+            <div class="metrics-grid" aria-label="Held-out training metrics">
+                <div><span>Train loss</span><strong>@metrics.TrainingLoss.ToString("F3")</strong></div>
+                <div><span>Validation loss</span><strong>@metrics.ValidationLoss.ToString("F3")</strong></div>
+                <div><span>Test loss</span><strong>@metrics.TestLoss.ToString("F3")</strong></div>
+                <div><span>Test perplexity</span><strong>@metrics.TestPerplexity.ToString("F1")</strong></div>
+            </div>
+            <p class="small-note">Example-level 70/15/15 split · unigram baseline perplexity @metrics.UnigramBaselinePerplexity.ToString("F1") · trained in @metrics.TrainingSeconds.ToString("F1")s</p>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(modelMessage))
+        {
+            <p class="model-message" role="status">@modelMessage</p>
+        }
+
+        <label for="model-question">Ask a DSA question</label>
+        <textarea id="model-question" class="form-control code-input" rows="3" @bind="modelQuestion" placeholder="How does binary search work?"></textarea>
+        <button class="button button-primary model-generate" @onclick="GenerateHintAsync" disabled="@(!Model.IsTrained || isGenerating)">
+            @(isGenerating ? "Generating..." : "Generate learning hint")
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(generatedHint))
+        {
+            <div class="hint-box" role="status">
+                <p class="result-label">MODEL OUTPUT · REVIEW BEFORE USING</p>
+                <p class="generated-text">@generatedHint</p>
+            </div>
+        }
+
+        <div class="caution" role="note">
+            <strong>Learning prototype, not an answer oracle.</strong>
+            <span>Generated text can be inaccurate or incomplete. Use the deterministic examples to verify behavior; do not rely on this mini model for production code or correctness-critical decisions.</span>
+        </div>
+    </section>
+</div>
+
+@code {
+    private string selectedAlgorithmId = DsaAlgorithms.Catalog[0].Id;
+    private string algorithmInput = DsaAlgorithms.Catalog[0].ExampleInput;
+    private string modelQuestion = "How does binary search work?";
+    private AlgorithmRunResult? algorithmResult;
+    private string? generatedHint;
+    private string? modelMessage;
+    private bool isTraining;
+    private bool isGenerating;
+
+    private AlgorithmCard SelectedAlgorithm =>
+        DsaAlgorithms.Catalog.First(card => card.Id == selectedAlgorithmId);
+
+    private void OnAlgorithmChanged(ChangeEventArgs args)
+    {
+        var id = args.Value?.ToString();
+        var algorithm = DsaAlgorithms.Catalog.FirstOrDefault(card => card.Id == id);
+        if (algorithm is null) return;
+
+        selectedAlgorithmId = algorithm.Id;
+        algorithmInput = algorithm.ExampleInput;
+        algorithmResult = null;
+    }
+
+    private void RunAlgorithm()
+    {
+        algorithmResult = DsaAlgorithms.Run(selectedAlgorithmId, algorithmInput);
+    }
+
+    private async Task TrainModelAsync()
+    {
+        isTraining = true;
+        modelMessage = null;
+        try
+        {
+            var metrics = await Model.TrainAsync();
+            modelMessage = $"Training complete: {metrics.TrainingExamples} train, {metrics.ValidationExamples} validation, and {metrics.TestExamples} test examples.";
+        }
+        catch (InvalidOperationException exception)
+        {
+            modelMessage = $"Training could not complete: {exception.Message}";
+        }
+        finally
+        {
+            isTraining = false;
+        }
+    }
+
+    private async Task GenerateHintAsync()
+    {
+        isGenerating = true;
+        modelMessage = null;
+        generatedHint = null;
+        try
+        {
+            generatedHint = await Model.GenerateAsync(modelQuestion);
+        }
+        catch (ArgumentException exception)
+        {
+            modelMessage = exception.Message;
+        }
+        catch (InvalidOperationException exception)
+        {
+            modelMessage = exception.Message;
+        }
+        finally
+        {
+            isGenerating = false;
+        }
+    }
+}

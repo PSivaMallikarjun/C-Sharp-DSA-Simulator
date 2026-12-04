@@ -1,0 +1,13 @@
+## .NET build outputs
+**/bin/
+**/obj/
+
+## IDE and local settings
+.vs/
+.vscode/
+*.user
+*.suo
+
+## OS files
+Thumbs.db
+.DS_Store
